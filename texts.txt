@@ -1,0 +1,2 @@
+同时开一堆窗口让Claude Code和Codex干活，最容易乱套。
+我平时用几个工具一起干活。Claude Code 负责改代码，Codex 负责做审查，sub agent 去查资料，agent team 一起商量方案，每个 worktree 只放一件事。这样分开以后，谁在做什么一眼就能看清，出了问题也知道该去哪里找。
