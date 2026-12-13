@@ -15,17 +15,7 @@ env:
   TAG: samples-1
   GH_TOKEN: ${{ github.token }}
 jobs:
-  prep:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          [ -n "${{ inputs.only }}" ] && gh release view "$TAG" >/dev/null 2>&1 && exit 0
-          gh release delete "$TAG" --cleanup-tag -y || true
-          gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA"
-
   indextts2:
-    needs: prep
     if: ${{ inputs.only == '' || inputs.only == 'indextts2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
@@ -56,16 +46,16 @@ jobs:
         run: |
           cp ../texts.txt ../scripts/run_index.py .
           PYTHONPATH=. uv run python run_index.py 2>&1 | tee run.log
-      - name: Upload to release
+      - name: Collect outputs
         if: always()
-        working-directory: index-tts
         run: |
-          cp run.log out/run-indextts2.log || true
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
-          gh release upload "$TAG" out/* --clobber
-
+          mkdir -p index-tts/out; cp index-tts/run.log index-tts/out/run-indextts2.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: indextts2
+          path: index-tts/out
   cosyvoice:
-    needs: prep
     if: ${{ inputs.only == '' || inputs.only == 'cosyvoice' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -100,16 +90,16 @@ jobs:
         run: |
           cp ../texts.txt ../scripts/run_cosy.py .
           python run_cosy.py 2>&1 | tee run.log
-      - name: Upload to release
+      - name: Collect outputs
         if: always()
-        working-directory: CosyVoice
         run: |
-          mkdir -p out; cp run.log out/run-cosyvoice.log || true
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
-          gh release upload "$TAG" out/* --clobber
-
+          mkdir -p CosyVoice/out; cp CosyVoice/run.log CosyVoice/out/run-cosyvoice.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cosyvoice
+          path: CosyVoice/out
   voxcpm2:
-    needs: prep
     if: ${{ inputs.only == '' || inputs.only == 'voxcpm2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -127,9 +117,31 @@ jobs:
         run: |
           cp scripts/run_voxcpm.py .
           python run_voxcpm.py 2>&1 | tee run.log
-      - name: Upload to release
+      - name: Collect outputs
         if: always()
         run: |
           mkdir -p out; cp run.log out/run-voxcpm2.log || true
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
-          gh release upload "$TAG" out/* --clobber
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voxcpm2
+          path: out
+
+  publish:
+    needs: [indextts2, cosyvoice, voxcpm2]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: collected
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la collected || exit 0
+          TAG=samples-$(date -u +%Y%m%d-%H%M)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA"
+          gh release upload "$TAG" collected/* --repo "$GITHUB_REPOSITORY" --clobber
