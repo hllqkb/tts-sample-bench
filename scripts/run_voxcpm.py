@@ -18,12 +18,12 @@ for li, text in enumerate(LINES, 1):
     wav, mp3 = f"{OUT}/os-voxcpm2-l{li}.wav", f"{OUT}/os-voxcpm2-l{li}.mp3"
     t0 = time.time()
     try:
-        out = model.generate(text=f"({DESC}){text}", cfg_value=2.0, inference_timesteps=10, seed=42)
+        out = model.generate(text=f"({DESC}){text}", cfg_value=2.0, inference_timesteps=10)
         sf.write(wav, out, model.tts_model.sample_rate)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-ac", "1", "-b:a", "128k", mp3], check=True)
         os.remove(wav)
         notes.append({"file": os.path.basename(mp3), "desc": DESC, "chars": len(text), "audio_sec": round(len(out) / model.tts_model.sample_rate, 2),
-                      "infer_sec": round(time.time() - t0, 1), "params": "cfg_value=2.0, inference_timesteps=10, seed=42"})
+                      "infer_sec": round(time.time() - t0, 1), "params": "cfg_value=2.0, inference_timesteps=10 (installed voxcpm has no seed argument)"})
     except Exception:
         notes.append({"file": os.path.basename(mp3), "error": traceback.format_exc()[-800:]})
     print(notes[-1], flush=True)

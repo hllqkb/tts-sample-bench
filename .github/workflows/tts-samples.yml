@@ -2,6 +2,10 @@ name: tts-samples
 # Open-source TTS sample runs on CPU. Trigger: push to main (paths below) or manual dispatch. Outputs go to a release.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "run only this job (indextts2, cosyvoice, voxcpm2); empty = all"
+        default: ""
   push:
     branches: [main]
     paths: ["texts.txt", "scripts/**", ".github/workflows/tts-samples.yml"]
@@ -16,11 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          [ -n "${{ inputs.only }}" ] && gh release view "$TAG" >/dev/null 2>&1 && exit 0
           gh release delete "$TAG" --cleanup-tag -y || true
           gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA"
 
   indextts2:
     needs: prep
+    if: ${{ inputs.only == '' || inputs.only == 'indextts2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -60,6 +66,7 @@ jobs:
 
   cosyvoice:
     needs: prep
+    if: ${{ inputs.only == '' || inputs.only == 'cosyvoice' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -103,6 +110,7 @@ jobs:
 
   voxcpm2:
     needs: prep
+    if: ${{ inputs.only == '' || inputs.only == 'voxcpm2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
