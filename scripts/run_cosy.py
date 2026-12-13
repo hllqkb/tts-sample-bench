@@ -6,7 +6,7 @@ import sys
 import time
 import traceback
 
-import torchaudio
+import soundfile as sf
 
 sys.path.append("third_party/Matcha-TTS")
 from cosyvoice.cli.cosyvoice import CosyVoice  # noqa: E402
@@ -28,7 +28,7 @@ for spk in [s for s in spks if "男" in s and s.startswith("中文")]:
         import torch
         parts = [o["tts_speech"] for o in cv.inference_sft(TEXT, spk, stream=False)]
         speech = torch.cat(parts, dim=1)
-        torchaudio.save(wav, speech, cv.sample_rate)
+        sf.write(wav, speech.squeeze(0).numpy(), cv.sample_rate)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-ac", "1", "-b:a", "128k", mp3], check=True)
         os.remove(wav)
         notes.append({"file": os.path.basename(mp3), "spk": spk, "chars": len(TEXT), "audio_sec": round(speech.shape[1] / cv.sample_rate, 2),

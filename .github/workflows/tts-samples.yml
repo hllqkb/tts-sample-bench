@@ -89,6 +89,8 @@ jobs:
         working-directory: CosyVoice
         run: |
           cp ../texts.txt ../scripts/run_cosy.py .
+          set -o pipefail
+          pip install soundfile
           python run_cosy.py 2>&1 | tee run.log
       - name: Collect outputs
         if: always()
