@@ -1,0 +1,127 @@
+name: tts-samples
+# Open-source TTS sample runs on CPU. Trigger: push to main (paths below) or manual dispatch. Outputs go to a release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["texts.txt", "scripts/**", ".github/workflows/tts-samples.yml"]
+permissions:
+  contents: write
+env:
+  TAG: samples-1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gh release delete "$TAG" --cleanup-tag -y || true
+          gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA"
+
+  indextts2:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
+          df -h /
+      - name: Install index-tts
+        run: |
+          pip install -U uv
+          git clone --depth 1 https://github.com/index-tts/index-tts.git
+          cd index-tts
+          uv sync --extra webui 2>&1 | tail -20
+          df -h /
+      - name: Download IndexTTS-2 weights and examples
+        working-directory: index-tts
+        run: |
+          pip install -U huggingface_hub
+          (hf download IndexTeam/IndexTTS-2 --local-dir=checkpoints_2) || (HF_ENDPOINT=https://hf-mirror.com hf download IndexTeam/IndexTTS-2 --local-dir=checkpoints_2)
+          du -sh checkpoints_2
+          uv run python -c "from indextts.utils.examples_downloader import ensure_examples_available; ensure_examples_available()"
+          ls examples | head -50
+      - name: Synthesize
+        working-directory: index-tts
+        run: |
+          cp ../texts.txt ../scripts/run_index.py .
+          PYTHONPATH=. uv run python run_index.py 2>&1 | tee run.log
+      - name: Upload to release
+        if: always()
+        working-directory: index-tts
+        run: |
+          cp run.log out/run-indextts2.log || true
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
+          gh release upload "$TAG" out/* --clobber
+
+  cosyvoice:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install CosyVoice
+        run: |
+          set -o pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get update && sudo apt-get install -y ffmpeg sox libsox-dev
+          git clone --recursive https://github.com/FunAudioLLM/CosyVoice.git
+          cd CosyVoice
+          # 去掉只在 GPU 上才能装的包
+          grep -v -i -E "deepspeed|tensorrt|onnxruntime-gpu|^--extra-index-url|^--trusted" requirements.txt > req-cpu.txt
+          # openai-whisper 的 setup.py 要 pkg_resources：先装老 setuptools，单独用 --no-build-isolation 装
+          pip install "setuptools<70" wheel
+          WH=$(grep -i "^openai-whisper" req-cpu.txt || true)
+          grep -v -i "^openai-whisper" req-cpu.txt > req-cpu2.txt
+          [ -n "$WH" ] && pip install --no-build-isolation "$WH"
+          pip install -r req-cpu2.txt onnxruntime modelscope huggingface_hub
+          df -h /
+      - name: Download CosyVoice-300M-SFT
+        working-directory: CosyVoice
+        run: |
+          python -c "from modelscope import snapshot_download; snapshot_download('iic/CosyVoice-300M-SFT', local_dir='pretrained_models/CosyVoice-300M-SFT')" || python -c "from huggingface_hub import snapshot_download; snapshot_download('FunAudioLLM/CosyVoice-300M-SFT', local_dir='pretrained_models/CosyVoice-300M-SFT')"
+          du -sh pretrained_models
+      - name: Synthesize
+        working-directory: CosyVoice
+        run: |
+          cp ../texts.txt ../scripts/run_cosy.py .
+          python run_cosy.py 2>&1 | tee run.log
+      - name: Upload to release
+        if: always()
+        working-directory: CosyVoice
+        run: |
+          mkdir -p out; cp run.log out/run-cosyvoice.log || true
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
+          gh release upload "$TAG" out/* --clobber
+
+  voxcpm2:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install VoxCPM
+        run: |
+          set -o pipefail
+          sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
+          pip install voxcpm soundfile
+      - name: Synthesize
+        run: |
+          cp scripts/run_voxcpm.py .
+          python run_voxcpm.py 2>&1 | tee run.log
+      - name: Upload to release
+        if: always()
+        run: |
+          mkdir -p out; cp run.log out/run-voxcpm2.log || true
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Open-source TTS sample runs on GitHub Actions" --target "$GITHUB_SHA" || sleep 5
+          gh release upload "$TAG" out/* --clobber
